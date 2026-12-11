@@ -29,16 +29,24 @@ class SRL_Remarks_Admin {
         }
         asort($out); set_transient($key,$out,7*DAY_IN_SECONDS); return $out;
     }
-    private static function rows($id,$fresh=false){
+    private static function remark_type($name){
+        $name=strtolower(trim(str_replace(["’","‘","'"], '', (string)$name)));
+        $name=preg_replace('/\s+/u',' ',$name);
+        if(preg_match('/^(?:class )?teachers? remarks?$/',$name)) return 'teacher';
+        if(preg_match('/^principals? remarks?$/',$name)) return 'principal';
+        return '';
+    }
+    private static function rows($id,$fresh=false,&$stats=null){
         if(!isset(self::courses()[$id])) throw new RuntimeException('Course not allowed.');
         $key=self::cachekey('report_'.$id); $d=$fresh?false:get_transient($key); if(!is_array($d)){ $d=self::api('gradereport_user_get_grade_items',['courseid'=>$id]); if(isset($d['usergrades'])) set_transient($key,$d,15*MINUTE_IN_SECONDS); }
         if(!isset($d['usergrades'])) throw new RuntimeException('Missing grade data.');
-        $rows=[];
+        $rows=[]; $stats=['teacher'=>0,'principal'=>0,'empty_teacher'=>0,'empty_principal'=>0,'items'=>[]];
         foreach($d['usergrades'] as $u) foreach($u['gradeitems']??[] as $i){
-            if(!in_array($i['itemname']??'',self::ITEMS,true)) continue;
+             $name=(string)($i['itemname']??''); if($name!=='') $stats['items'][$name]=true;
+            $type=self::remark_type($name); if(!$type) continue;
             $raw=(string)($i['feedback']??'');
             $text=trim(html_entity_decode(wp_strip_all_tags(preg_replace('~<br\s*/?>|</p>~i',"\n",$raw)),ENT_QUOTES|ENT_HTML5,'UTF-8'));
-            if($text==='') continue;
+            if($text===''){ $stats['empty_'.$type]++; continue; } $stats[$type]++;
             $key=(int)$u['userid'].':'.(int)$i['id'];
             $rows[$key]=['userid'=>(int)$u['userid'],'grade_item_id'=>(int)$i['id'],'item_name'=>$i['itemname'],'original'=>$text,'corrected'=>$text,'name'=>$u['userfullname']??'','hash'=>hash('sha256',$raw)];
         } return $rows;
@@ -98,7 +106,7 @@ class SRL_Remarks_Admin {
 <script>(()=>{const c=document.getElementById('rm-course'), opts=[...c.options].slice(1), filters=['session','campus','term'].map(k=>[k,document.getElementById('rm-'+k)]);const selected=c.selectedOptions[0];for(const [k,e] of filters){for(const v of [...new Set(opts.map(o=>o.dataset[k]))].sort().reverse())e.add(new Option(v,v));if(selected?.dataset[k])e.value=selected.dataset[k];e.addEventListener('change',()=>{c.value='';apply();});}function apply(){for(const o of opts){o.hidden=o.disabled=filters.some(([k,e])=>e.value&&o.dataset[k]!==e.value);}}apply();})();</script>
 HTML;
             if(!$id){echo '</div>';return;}
-            $rows=self::rows($id,$mode==='import');
+            $rows=self::rows($id,$mode==='import',$stats);
             if($mode==='import'){
                 $file=$_FILES['csv']??[]; if(($file['error']??1)!==UPLOAD_ERR_OK||($file['size']??0)>2000000||!is_uploaded_file($file['tmp_name'])) throw new RuntimeException('Invalid CSV upload (maximum 2 MB).');
                 $f=fopen($file['tmp_name'],'r'); $head=fgetcsv($f); if(!$head) throw new RuntimeException('Empty CSV.'); $head[0]=preg_replace('/^\xEF\xBB\xBF/','',$head[0]);
@@ -117,6 +125,9 @@ HTML;
 <script>(()=>{const p=document.getElementById('rm-progress'), b=document.getElementById('rm-retry');async function run(){b.hidden=true;try{const r=await fetch(rmConfig.url,{method:'POST',credentials:'same-origin',body:new URLSearchParams({action:'srl_remarks_batch',job:rmConfig.job,_ajax_nonce:rmConfig.nonce})});const j=await r.json();if(!j.success)throw Error(j.data);const d=j.data;p.textContent=`Accepted: ${d.accepted} | Unchanged: ${d.unchanged} | Conflicts: ${d.conflicts} | Failed: ${d.failed} | Remaining: ${d.remaining}\n`+d.errors.join('\n');if(d.remaining)setTimeout(run,500);else p.textContent+='\nFinished. Refresh course data to verify.';}catch(e){p.textContent+='\n'+e.message;b.hidden=false;}}b.onclick=run;run();})();</script>
 HTML;
             }
+            echo '<p>Teacher remarks: '.(int)$stats['teacher'].' | Principal remarks: '.(int)$stats['principal'].' | Empty teacher: '.(int)$stats['empty_teacher'].' | Empty principal: '.(int)$stats['empty_principal'].'</p>';
+            echo '<details><summary>Detected Moodle grade-item names (diagnostics)</summary><ul>'; foreach(array_keys($stats['items']) as $name) echo '<li>'.esc_html($name).'</li>'; echo '</ul></details>';
+            echo '<h2>CSV correction template</h2><p>Use the exported CSV as the import template. Preserve all six columns and every identifier, original remark and signature. Edit only corrected. Keep UTF-8 CSV format.</p><textarea readonly rows=5 style="width:100%;max-width:900px" onclick="this.select()">Correct grammar, spelling and punctuation in British English. Preserve the meaning and tone. Edit only the corrected column. Do not change any other column, row identifiers, signatures or row count. Do not invent remarks. Return the complete file as UTF-8 CSV with the same headers: userid,grade_item_id,item_name,original,corrected,signature.</textarea>';
             echo '<p>'.count($rows).' non-empty remarks.</p><form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';wp_nonce_field('srl_remarks');echo '<input type="hidden" name="action" value="srl_remarks_export"><input type="hidden" name="courseid" value="'.$id.'"><button class="button">Export CSV (without student names)</button></form>';
             echo '<form method="post" style="margin:10px 0">';wp_nonce_field('srl_remarks');echo '<input type="hidden" name="courseid" value="'.$id.'"><button class="button" name="mode" value="refresh_report">Refresh Course Data</button></form>';
             echo '<form method="post" enctype="multipart/form-data" style="margin:15px 0">';wp_nonce_field('srl_remarks');echo '<input type="hidden" name="courseid" value="'.$id.'"><input type="file" name="csv" accept=".csv" required><button class="button button-primary" name="mode" value="import">Import and update Moodle</button></form>';
