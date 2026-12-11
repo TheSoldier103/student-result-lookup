@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Student Result Lookup
  * Description: Parent-facing form to lookup student courses and grades dynamically from Moodle.
- * Version: 7.0-THIRD-TERM-UPDATE
+ * Version: 8.0-Class Remarks Manager Update
  * Author: Petra Christian Academy
  */
 
@@ -14,6 +14,7 @@ require_once plugin_dir_path(__FILE__) . 'includes/class-web-renderer.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-pdf-generator.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-ranking-repository.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-ranking-admin.php';
+require_once plugin_dir_path(__FILE__) . 'includes/class-remarks-admin.php';
 
 function srl_moodle_endpoint() {
     return 'https://learn.petrachristianacademy.com/webservice/rest/server.php';
