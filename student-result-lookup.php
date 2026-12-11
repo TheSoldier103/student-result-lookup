@@ -27,7 +27,12 @@ function srl_moodle_token() {
 // Campus setting is per WordPress site. Known campus hosts default to their own campus.
 function srl_campus_root() {
     $host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
-    $defaults = ['ughelli.petrachristianacademy.com' => 4, 'okuokoko.petrachristianacademy.com' => 13];
+    $defaults = [
+        'ughelli.petrachristianacademy.com' => 4,
+        'ugh.petrachristianacademy.com' => 4,
+        'okuokoko.petrachristianacademy.com' => 13,
+        'oko.petrachristianacademy.com' => 13
+    ];
     if (isset($defaults[$host])) return $defaults[$host];
     return (int) get_option('srl_campus_root', 0);
 }
