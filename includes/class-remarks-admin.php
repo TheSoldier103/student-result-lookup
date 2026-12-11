@@ -11,10 +11,20 @@ class SRL_Remarks_Admin {
     private static function api($fn,$params) {
         if (!srl_moodle_token()) throw new RuntimeException('Moodle token missing.');
         $r=wp_remote_post(srl_moodle_endpoint(),['timeout'=>60,'body'=>array_merge($params,['wstoken'=>srl_moodle_token(),'wsfunction'=>$fn,'moodlewsrestformat'=>'json'])]);
-        if(is_wp_error($r)||wp_remote_retrieve_response_code($r)!==200) throw new RuntimeException('Moodle request failed.');
+        if(is_wp_error($r)) throw new RuntimeException('Moodle transport error: '.self::safe_error($r->get_error_message()));
+        $status=wp_remote_retrieve_response_code($r);
         $d=json_decode(wp_remote_retrieve_body($r),true);
-        if(!is_array($d)||isset($d['exception'])||isset($d['errorcode'])) throw new RuntimeException('Moodle rejected the request. Check service permissions.');
+        if(is_array($d) && (isset($d['exception'])||isset($d['errorcode']))) throw new RuntimeException('Moodle: '.self::safe_error(($d['errorcode']??$d['exception']??'error').': '.($d['message']??'Request rejected')));
+        if($status!==200) throw new RuntimeException('Moodle HTTP '.$status);
+        if(!is_array($d)) throw new RuntimeException('Invalid Moodle JSON response.');
         return $d;
+    }
+    private static function safe_error($message){
+        $message=(string)$message; $token=srl_moodle_token();
+        if($token) $message=str_replace([$token,rawurlencode($token)],'[redacted]',$message);
+        $message=preg_replace('~(https?://)[^\s<>]+~i','$1[redacted]',$message);
+        $message=preg_replace('~(wstoken|token|password|authorization)\s*[=:]\s*[^\s&,;]+~i','$1=[redacted]',$message);
+        return substr(sanitize_text_field($message),0,500);
     }
     private static function cachekey($suffix){return "srl_rm_".md5(srl_moodle_endpoint()."|".srl_moodle_token()."|".get_current_blog_id()."|".$suffix);}
     private static function courses(){
@@ -69,19 +79,25 @@ class SRL_Remarks_Admin {
         $lock=$key.'_lock'; if(!add_option($lock,time(),'','no')) wp_send_json_error('Batch already running. Reload and reimport if necessary.',409);
         try{
             $j=get_transient($key); if(!is_array($j)) throw new RuntimeException('Import expired.');
+            $j['retryable']=$j['retryable']??[];
+            if(!empty($_POST['retry_failed']) && !$j['pending']){
+                foreach($j['retryable'] as $k=>$edit){$j['pending'][$k]=$edit; $j['failed']--; unset($j['errors'][$k]);}
+                $j['retryable']=[]; set_transient($key,$j,HOUR_IN_SECONDS);
+            }
             $rows=self::rows($j['id'],true);
             foreach(array_slice($j['pending'],0,10,true) as $k=>$edit){
                 $r=$rows[$k]??null;
-                if(!$r || !hash_equals(self::sign($j['id'],$k,$r),$edit['signature'])){ $j['conflicts']++; $j['errors'][]=$k.': changed or missing'; }
+                if($r && $r['original']===$edit['text']){ $j['accepted']++; }
+                elseif(!$r || !hash_equals(self::sign($j['id'],$k,$r),$edit['signature'])){ $j['conflicts']++; $j['errors'][$k]=$k.': changed or missing'; }
                 else try{
                     $res=self::api('local_remarkupdater_update_feedback',['courseid'=>$j['id'],'userid'=>$r['userid'],'gradeitemid'=>$r['grade_item_id'],'feedback'=>$edit['text']]);
-                    if(($res['success']??true)===false) throw new RuntimeException('Update rejected.');
+                    if(($res['success']??true)===false) throw new RuntimeException(self::safe_error($res['message']??'Update rejected.'));
                     $j['accepted']++;
-                }catch(Throwable $e){$j['failed']++;$j['errors'][]=$k.': '.$e->getMessage();}
+                }catch(Throwable $e){$j['failed']++;$j['retryable'][$k]=$edit;$j['errors'][$k]=$k.': '.$e->getMessage();}
                 unset($j['pending'][$k]); set_transient($key,$j,HOUR_IN_SECONDS);
                 delete_transient(self::cachekey('report_'.$j['id']));
             }
-            $result=['remaining'=>count($j['pending']),'accepted'=>$j['accepted'],'failed'=>$j['failed'],'conflicts'=>$j['conflicts'],'unchanged'=>$j['unchanged'],'errors'=>$j['errors']];
+            $result=['remaining'=>count($j['pending']),'accepted'=>$j['accepted'],'failed'=>$j['failed'],'conflicts'=>$j['conflicts'],'unchanged'=>$j['unchanged'],'retryable'=>count($j['retryable']),'errors'=>array_values($j['errors'])];
         }catch(Throwable $e){$error=$e->getMessage();}finally{delete_option($lock);}
         if(isset($error)) wp_send_json_error($error,500); wp_send_json_success($result);
     }
@@ -111,23 +127,22 @@ HTML;
                 $file=$_FILES['csv']??[]; if(($file['error']??1)!==UPLOAD_ERR_OK||($file['size']??0)>2000000||!is_uploaded_file($file['tmp_name'])) throw new RuntimeException('Invalid CSV upload (maximum 2 MB).');
                 $f=fopen($file['tmp_name'],'r'); $head=fgetcsv($f); if(!$head) throw new RuntimeException('Empty CSV.'); $head[0]=preg_replace('/^\xEF\xBB\xBF/','',$head[0]);
                 if(array_diff(array_merge(self::HEAD,['signature']),$head)||count(array_unique($head))!==count($head)) throw new RuntimeException('CSV columns missing or duplicated.');
-                $j=['id'=>$id,'pending'=>[],'accepted'=>0,'failed'=>0,'conflicts'=>0,'unchanged'=>0,'errors'=>[]]; $seen=[];
+                $j=['id'=>$id,'pending'=>[],'retryable'=>[],'accepted'=>0,'failed'=>0,'conflicts'=>0,'unchanged'=>0,'errors'=>[]]; $seen=[];
                 while(($v=fgetcsv($f))!==false){if($v===[null])continue;if(count($v)!==count($head))throw new RuntimeException('Malformed CSV row.');$r=array_combine($head,$v);$k=$r['userid'].':'.$r['grade_item_id'];if(isset($seen[$k]))throw new RuntimeException('Duplicate CSV row.');$seen[$k]=true;
-                    if(!isset($rows[$k])||!hash_equals(self::sign($id,$k,$rows[$k]),$r['signature'])){$j['conflicts']++;$j['errors'][]=$k.': stale or invalid signature';continue;}
+                    if(!isset($rows[$k])||!hash_equals(self::sign($id,$k,$rows[$k]),$r['signature'])){$j['conflicts']++;$j['errors'][$k]=$k.': stale or invalid signature';continue;}
                     $new=trim($r['corrected']); $old=$rows[$k]['original']; if($new===$old||$new==="'".$old){$j['unchanged']++;continue;}
-                    if($new===''||strlen($new)>10000||!preg_match('//u',$new)){$j['failed']++;$j['errors'][]=$k.': invalid correction';continue;}
+                    if($new===''||strlen($new)>10000||!preg_match('//u',$new)){$j['failed']++;$j['errors'][$k]=$k.': invalid correction';continue;}
                     $j['pending'][$k]=['signature'=>$r['signature'],'text'=>sanitize_textarea_field($new)];
                 }fclose($f);$job=wp_generate_password(24,false,false);$job=strtolower($job);set_transient(self::jobkey($job),$j,HOUR_IN_SECONDS);
-                echo '<h2>Import progress</h2><pre id="rm-progress">Starting…</pre><button type="button" class="button" id="rm-retry" hidden>Retry batch request</button>';
+                echo '<h2>Import progress</h2><pre id="rm-progress">Starting…</pre><button type="button" class="button" id="rm-retry" hidden>Retry batch request</button> <button type="button" class="button" id="rm-retry-failed" hidden>Retry failed remarks</button>';
                 $config=wp_json_encode(['url'=>admin_url('admin-ajax.php'),'job'=>$job,'nonce'=>wp_create_nonce('srl_remarks_batch')],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
                 echo '<script>const rmConfig='.$config.';</script>';
                 echo <<<'HTML'
-<script>(()=>{const p=document.getElementById('rm-progress'), b=document.getElementById('rm-retry');async function run(){b.hidden=true;try{const r=await fetch(rmConfig.url,{method:'POST',credentials:'same-origin',body:new URLSearchParams({action:'srl_remarks_batch',job:rmConfig.job,_ajax_nonce:rmConfig.nonce})});const j=await r.json();if(!j.success)throw Error(j.data);const d=j.data;p.textContent=`Accepted: ${d.accepted} | Unchanged: ${d.unchanged} | Conflicts: ${d.conflicts} | Failed: ${d.failed} | Remaining: ${d.remaining}\n`+d.errors.join('\n');if(d.remaining)setTimeout(run,500);else p.textContent+='\nFinished. Refresh course data to verify.';}catch(e){p.textContent+='\n'+e.message;b.hidden=false;}}b.onclick=run;run();})();</script>
+<script>(()=>{const p=document.getElementById('rm-progress'), b=document.getElementById('rm-retry'), f=document.getElementById('rm-retry-failed');async function run(retry=false){b.hidden=true;f.hidden=true;try{const r=await fetch(rmConfig.url,{method:'POST',credentials:'same-origin',body:new URLSearchParams({action:'srl_remarks_batch',job:rmConfig.job,_ajax_nonce:rmConfig.nonce,retry_failed:retry?'1':''})});const j=await r.json();if(!j.success)throw Error(j.data);const d=j.data;p.textContent=`Accepted: ${d.accepted} | Unchanged: ${d.unchanged} | Conflicts: ${d.conflicts} | Failed: ${d.failed} | Remaining: ${d.remaining}\n`+d.errors.join('\n');if(d.remaining)setTimeout(run,500);else {p.textContent+='\nFinished. Refresh course data to verify.';f.hidden=!d.retryable;}}catch(e){p.textContent+='\n'+e.message;b.hidden=false;}}b.onclick=()=>run();f.onclick=()=>run(true);run();})();</script>
 HTML;
             }
             echo '<p>Teacher remarks: '.(int)$stats['teacher'].' | Principal remarks: '.(int)$stats['principal'].' | Empty teacher: '.(int)$stats['empty_teacher'].' | Empty principal: '.(int)$stats['empty_principal'].'</p>';
-            echo '<details><summary>Detected Moodle grade-item names (diagnostics)</summary><ul>'; foreach(array_keys($stats['items']) as $name) echo '<li>'.esc_html($name).'</li>'; echo '</ul></details>';
-            echo '<h2>CSV correction template</h2><p>Use the exported CSV as the import template. Preserve all six columns and every identifier, original remark and signature. Edit only corrected. Keep UTF-8 CSV format.</p><textarea readonly rows=5 style="width:100%;max-width:900px" onclick="this.select()">Correct grammar, spelling and punctuation in British English. Preserve the meaning and tone. Edit only the corrected column. Do not change any other column, row identifiers, signatures or row count. Do not invent remarks. Return the complete file as UTF-8 CSV with the same headers: userid,grade_item_id,item_name,original,corrected,signature.</textarea>';
+            echo '<h2>CSV correction template</h2><p>Use the exported CSV as the import template. Preserve all six columns and every identifier, original remark and signature. Edit only corrected. Keep UTF-8 CSV format.</p><textarea readonly rows=5 style="width:100%;max-width:900px" onclick="this.select()">Correct grammar, spelling and punctuation in British English. Use professional, natural British English. Preserve the original assessment and tone; do not soften criticism or exaggerate praise. Leave satisfactory remarks unchanged. Avoid unnecessary rewriting. Edit only the corrected column. Do not change any other column, row identifiers, signatures or row count. Do not invent remarks. Return the complete file as UTF-8 CSV with the same headers: userid,grade_item_id,item_name,original,corrected,signature.</textarea>';
             echo '<p>'.count($rows).' non-empty remarks.</p><form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';wp_nonce_field('srl_remarks');echo '<input type="hidden" name="action" value="srl_remarks_export"><input type="hidden" name="courseid" value="'.$id.'"><button class="button">Export CSV (without student names)</button></form>';
             echo '<form method="post" style="margin:10px 0">';wp_nonce_field('srl_remarks');echo '<input type="hidden" name="courseid" value="'.$id.'"><button class="button" name="mode" value="refresh_report">Refresh Course Data</button></form>';
             echo '<form method="post" enctype="multipart/form-data" style="margin:15px 0">';wp_nonce_field('srl_remarks');echo '<input type="hidden" name="courseid" value="'.$id.'"><input type="file" name="csv" accept=".csv" required><button class="button button-primary" name="mode" value="import">Import and update Moodle</button></form>';
