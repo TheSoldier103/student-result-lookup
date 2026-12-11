@@ -12,6 +12,11 @@ class SRL_Web_Renderer {
 
 
 public static function display_grades($token, $moodle_endpoint, $student_id, $course_id) {
+    if (!srl_course_in_campus($moodle_endpoint, $token, $course_id)) {
+        echo '<div class="srl-error">Result unavailable on this campus.</div>';
+        return;
+    }
+
     $grades_data = srl_fetch_grades($moodle_endpoint, $token, $student_id, $course_id);
     if (!$grades_data) {
         echo '<div class="srl-error">Unable to fetch grades.</div>';

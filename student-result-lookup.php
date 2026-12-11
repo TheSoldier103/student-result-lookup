@@ -24,6 +24,57 @@ function srl_moodle_token() {
 }
 
 
+// Campus setting is per WordPress site. Known campus hosts default to their own campus.
+function srl_campus_root() {
+    $host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
+    $defaults = ['ughelli.petrachristianacademy.com' => 4, 'okuokoko.petrachristianacademy.com' => 13];
+    if (isset($defaults[$host])) return $defaults[$host];
+    return (int) get_option('srl_campus_root', 0);
+}
+add_action('admin_init', function () {
+    register_setting('srl_campus', 'srl_campus_root', ['type' => 'integer', 'sanitize_callback' => function ($value) {
+        return in_array((int) $value, [0, 4, 13], true) ? (int) $value : 0;
+    }]);
+});
+add_action('admin_menu', function () {
+    add_options_page('Result Campus', 'Result Campus', 'manage_options', 'srl-campus', function () {
+        if (!current_user_can('manage_options')) return;
+        echo '<div class="wrap"><h1>Result Campus</h1><form method="post" action="options.php">';
+        settings_fields('srl_campus');
+        echo '<select name="srl_campus_root">';
+        foreach ([0 => 'All campuses (legacy portal)', 4 => 'Ughelli', 13 => 'Okuokoko'] as $id => $label) {
+            echo '<option value="' . esc_attr($id) . '"' . selected(srl_campus_root(), $id, false) . '>' . esc_html($label) . '</option>';
+        }
+        echo '</select><p>Known campus subdomains always enforce their own campus.</p>';
+        submit_button();
+        echo '</form></div>';
+    });
+});
+
+function srl_campus_courses($endpoint, $token, $courses) {
+    if (!is_array($courses) || isset($courses['exception'])) return [];
+    $root = srl_campus_root();
+    if (!$root) return array_values($courses);
+    $allowed = SRL_Moodle_API::fetch_campus_categories($endpoint, $token, $root);
+    if ($allowed === null) return null;
+    $result = [];
+    foreach ($courses as $course) {
+        if (empty($course['id'])) continue;
+        $category = $course['category'] ?? null;
+        if ($category === null) {
+            $details = SRL_Moodle_API::fetch_course_details($endpoint, $token, $course['id']);
+            $category = $details['categoryid'] ?? null;
+        }
+        if (in_array((int) $category, $allowed, true)) $result[] = $course;
+    }
+    return $result;
+}
+
+function srl_course_in_campus($endpoint, $token, $course_id) {
+    $courses = srl_campus_courses($endpoint, $token, [['id' => $course_id]]);
+    return !empty($courses);
+}
+
 register_activation_hook(__FILE__, ['SRL_Ranking_Repository', 'install']);
 
 function srl_enqueue_frontend_assets() {
@@ -63,6 +114,8 @@ function srl_handle_pdf_download() {
     $endpoint = srl_moodle_endpoint();
     $token = srl_moodle_token();
     if (empty($token)) wp_die('Moodle API token not configured.');
+
+    if (!srl_course_in_campus($endpoint, $token, $course_id)) wp_die('Result unavailable on this campus.');
 
     $grades_data = srl_fetch_grades($endpoint, $token, $student_id, $course_id);
     if (!$grades_data || empty($grades_data['usergrades'][0])) wp_die('Unable to fetch grades.');
@@ -153,6 +206,12 @@ function srl_handle_form_submission() {
         $courses = SRL_Moodle_API::fetch_user_courses($endpoint, $token, $student['id']);
         if ($courses === null) {
             echo '<div class="srl-error">Unable to fetch courses.</div>';
+            return;
+        }
+
+        $courses = srl_campus_courses($endpoint, $token, $courses);
+        if ($courses === null) {
+            echo '<div class="srl-error">Unable to verify campus. Please try again later.</div>';
             return;
         }
 

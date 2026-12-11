@@ -84,8 +84,34 @@ class SRL_Moodle_API {
                 }
             }
         }
+        $parsed['categoryid'] = (int) ($course['categoryid'] ?? 0);
         $parsed['course_complete'] = $course_complete;
         return $parsed;
+    }
+
+    public static function fetch_campus_categories($endpoint, $token, $root) {
+        static $cache = [];
+        if (array_key_exists($root, $cache)) return $cache[$root];
+        $params = [
+            'wstoken' => $token,
+            'wsfunction' => 'core_course_get_categories',
+            'moodlewsrestformat' => 'json',
+            'criteria[0][key]' => 'id',
+            'criteria[0][value]' => $root,
+            'addsubcategories' => 1,
+        ];
+        $response = wp_remote_get($endpoint . '?' . http_build_query($params), ['timeout' => 20]);
+        if (is_wp_error($response)) return $cache[$root] = null;
+        $data = json_decode(wp_remote_retrieve_body($response), true);
+        if (!is_array($data) || isset($data['exception'])) return $cache[$root] = null;
+        $allowed = [];
+        foreach ($data as $category) {
+            $path = (string) ($category['path'] ?? '');
+            if ($path === '/' . $root || strpos($path, '/' . $root . '/') === 0) {
+                $allowed[] = (int) $category['id'];
+            }
+        }
+        return $cache[$root] = in_array((int) $root, $allowed, true) ? $allowed : null;
     }
 
     public static function parse_course_info($course_shortname) {
