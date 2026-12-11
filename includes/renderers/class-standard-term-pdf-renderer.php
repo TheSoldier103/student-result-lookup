@@ -20,7 +20,7 @@ trait SRL_Standard_Term_PDF_Renderer {
         $html .= $this->spacer(10);
         $html .= $this->render_attendance_and_grade_scale($organized, $announcements);
         $html .= $this->spacer(10);
-        $html .= $this->render_standard_subject_table($organized);
+        $html .= $this->render_standard_subject_table($organized, $course_info);
         $html .= $this->spacer(10);
         $html .= $this->render_remarks($organized, $staff);
         $html .= $this->spacer(10);
@@ -63,7 +63,7 @@ trait SRL_Standard_Term_PDF_Renderer {
     }
 
 
-    private function render_standard_subject_table($organized) {
+    private function render_standard_subject_table($organized, $course_info = []) {
         if (empty($organized['subjects'])) return '';
 
         $html  = $this->section_header('Subject Performance');
@@ -100,7 +100,7 @@ trait SRL_Standard_Term_PDF_Renderer {
                 <td style="border:1px solid #ccc; padding:5px; text-align:center;">'                  . $exam1                                               . '</td>
                 <td style="border:1px solid #ccc; padding:5px; text-align:center;">'                  . $exam2                                               . '</td>
                 <td style="border:1px solid #ccc; padding:5px; text-align:center; font-weight:bold;">' . $category['gradeformatted']                        . '</td>
-                <td style="border:1px solid #ccc; padding:5px; text-align:center; font-weight:bold;">' . $category['lettergradeformatted']                  . '</td>
+                <td style="border:1px solid #ccc; padding:5px; text-align:center; font-weight:bold;">' . htmlspecialchars(SRL_Grade_Organizer::standard_subject_grade($category, $course_info))                  . '</td>
                 <td style="border:1px solid #ccc; padding:5px; text-align:center;">'                  . $this->format_position($category['rank'] ?? null)    . '</td>
             </tr>';
         }

@@ -30,7 +30,7 @@ class SRL_Standard_Term_Web_Renderer {
     }
 
 
-public static function render_subject_table($subjects) {
+public static function render_subject_table($subjects, $course_info = []) {
     foreach ($subjects as $subject_name => $subject_data) {
         $category = $subject_data['category'];
         $ca = $exam1 = $exam2 = '-';
@@ -46,7 +46,7 @@ public static function render_subject_table($subjects) {
         echo '<div class="srl-subject-header">';
         echo '<span class="srl-subject-name">' . esc_html($subject_name) . '</span>';
         echo '<span class="srl-subject-total">Total: ' . esc_html($category['gradeformatted']) . '/' . esc_html($category['grademax'])
-            . ' | Grade: ' . esc_html($category['lettergradeformatted'])
+            . ' | Grade: ' . esc_html(SRL_Grade_Organizer::standard_subject_grade($category, $course_info))
             . ' | Position: ' . esc_html(srl_format_position($category['rank'] ?? null)) . ' out of ' . esc_html($category['numusers'] ?? 'N/A') . '</span>';
         echo '</div>';
         echo '<div class="srl-subject-breakdown">';

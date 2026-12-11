@@ -140,6 +140,17 @@ class SRL_Grade_Organizer {
         return ['avg' => array_sum($values) / count($values), 'terms_sat' => count($values)];
     }
 
+    public static function standard_subject_grade($item, $course_info = []) {
+        $current_first_term = strcasecmp(trim($course_info['term'] ?? ''), '1st Term') === 0
+            && ($course_info['session'] ?? '') === '2026/2027';
+        if (!$current_first_term) return $item['lettergradeformatted'] ?? '-';
+
+        $raw = $item['graderaw'] ?? null;
+        $max = $item['grademax'] ?? null;
+        if (!is_numeric($raw) || !is_numeric($max) || (float)$max <= 0) return '-';
+        return self::derive_grade((float)$raw / (float)$max * 100);
+    }
+
     public static function derive_grade($average) {
         static $scale = null;
         if ($scale === null) {

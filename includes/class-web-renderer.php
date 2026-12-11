@@ -82,7 +82,7 @@ public static function display_grades($token, $moodle_endpoint, $student_id, $co
                 $is_exit_class
             );
         } else {
-            SRL_Standard_Term_Web_Renderer::render_subject_table($organized['subjects']);
+            SRL_Standard_Term_Web_Renderer::render_subject_table($organized['subjects'], $course_info);
         }
     }
 
