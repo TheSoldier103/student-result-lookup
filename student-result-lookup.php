@@ -15,6 +15,7 @@ require_once plugin_dir_path(__FILE__) . 'includes/class-pdf-generator.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-ranking-repository.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-ranking-admin.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-remarks-admin.php';
+require_once plugin_dir_path(__FILE__) . 'includes/class-bulk-results-admin.php';
 
 function srl_moodle_endpoint() {
     return 'https://learn.petrachristianacademy.com/webservice/rest/server.php';
