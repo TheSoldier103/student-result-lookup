@@ -57,12 +57,29 @@ class SRL_PDF_Generator {
         while (ob_get_level()) ob_end_clean();
         ob_start();
 
+        $pdf = $this->create_document('Report Card - ' . $data['grades_data']['usergrades'][0]['userfullname']);
+        $this->append_report_card($pdf, $data);
+        $filename = $this->generate_filename($data['grades_data']['usergrades'][0]['userfullname']);
+        ob_end_clean();
+        $pdf->Output($filename, 'D');
+        exit;
+    }
+
+    public function create_document($title) {
         $pdf = new TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
         $pdf->SetCreator('Petra Christian Academy');
         $pdf->SetAuthor('Petra Christian Academy');
-        $pdf->SetTitle('Report Card - ' . $data['grades_data']['usergrades'][0]['userfullname']);
+        $pdf->SetTitle($title);
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(false);
+        return $pdf;
+    }
+
+    public function append_report_card($pdf, $data) {
+        $pdf->SetAlpha(1);
+        $pdf->SetTextColor(0, 0, 0);
+        $pdf->SetDrawColor(0, 0, 0);
+        $pdf->SetFillColor(255, 255, 255);
         $pdf->SetMargins(10, 6, 10);
         $pdf->SetAutoPageBreak(true, 6);
         $pdf->SetFont('dejavusans', '', 8);
@@ -110,10 +127,6 @@ class SRL_PDF_Generator {
             $pdf->writeHTML($html, true, false, true, false, '');
         }
 
-        $filename = $this->generate_filename($data['grades_data']['usergrades'][0]['userfullname']);
-        ob_end_clean();
-        $pdf->Output($filename, 'D');
-        exit;
     }
 
     // =========================================================================
