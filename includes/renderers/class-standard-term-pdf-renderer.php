@@ -27,7 +27,26 @@ trait SRL_Standard_Term_PDF_Renderer {
         $html .= $this->render_announcements($announcements);
         $html .= $this->render_footer();
 
-        return $html;
+        // Enlarge shared HTML components only in the standard-term output.
+        // The cumulative renderer and shared helpers remain unchanged.
+        return strtr($html, [
+            'font-size:16px;font-weight:bold;line-height:17px' => 'font-size:19pt;font-weight:bold;line-height:22pt',
+            'font-size:6.8px;font-style:italic;font-weight:bold;line-height:8px' => 'font-size:9pt;font-style:italic;font-weight:bold;line-height:11pt',
+            'font-size:6.2px;font-weight:bold;line-height:7px' => 'font-size:8pt;font-weight:bold;line-height:10pt',
+            'font-size:8.5px;font-weight:bold;line-height:10px' => 'font-size:12pt;font-weight:bold;line-height:14pt',
+            'font-size:6.3px;line-height:7.4px' => 'font-size:9pt;line-height:11pt',
+            'font-size:6.8px;font-weight:bold;line-height:8px' => 'font-size:9pt;font-weight:bold;line-height:11pt',
+            'font-size:5.8px;line-height:6.8px' => 'font-size:10pt;line-height:12pt',
+            'font-size:5.6px;line-height:6.5px' => 'font-size:9pt;line-height:11pt',
+            'font-size:7px;font-weight:bold;line-height:8px' => 'font-size:10pt;font-weight:bold;line-height:12pt',
+            'font-size:6.2px;font-weight:bold;color:#2c3e50' => 'font-size:10pt;font-weight:bold;color:#2c3e50',
+            'font-size:5.9px;line-height:6.9px' => 'font-size:11pt;line-height:13pt',
+            'font-size:5.5px;font-style:italic' => 'font-size:9pt;font-style:italic',
+            'font-size:5.3px;line-height:6px' => 'font-size:8pt;line-height:10pt',
+            ' &nbsp; | &nbsp; ' => '<br>',
+            '<b>Next Term Begins:</b>' => '<b style="font-size:12pt;">Next Term Begins:</b>',
+            '<b>Fees for Next Term:</b>' => '<b style="font-size:12pt;">Fees for Next Term:</b>',
+        ]);
     }
 
 
@@ -51,8 +70,8 @@ trait SRL_Standard_Term_PDF_Renderer {
             $html .= '<td bgcolor="' . $bg . '" style="width:25%; border:1px solid #000; text-align:center; color:#ffffff;">
                 <table width="100%" cellpadding="0" cellspacing="0"><tr>
                     <td style="height:40px; text-align:center; vertical-align:middle; font-weight:bold;">
-                        <div style="font-size:7px; line-height:5px; margin-bottom:0;">' . $label . '</div>
-                        <div style="font-size:13px;">' . $value . '</div>
+                        <div style="font-size:8pt; line-height:10pt; margin-bottom:0;">' . $label . '</div>
+                        <div style="font-size:16pt;">' . $value . '</div>
                     </td>
                 </tr></table>
             </td>';
@@ -68,15 +87,15 @@ trait SRL_Standard_Term_PDF_Renderer {
 
         $html  = $this->section_header('Subject Performance');
         $html .= $this->spacer(2);
-        $html .= '<table width="100%" cellpadding="0" cellspacing="0">
+        $html .= '<table width="100%" cellpadding="1" cellspacing="0" style="font-size:10pt;">
         <tr bgcolor="#34495e">
-            <th style="border:1px solid #000; color:#fff; padding:5px; text-align:center; width:25%;">SUBJECT</th>
-            <th style="border:1px solid #000; color:#fff; padding:5px; text-align:center; width:14%;">CONTINUOUS ASSESSMENT<br>(20)</th>
-            <th style="border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">1ST EXAM<br>(30)</th>
-            <th style="border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">2ND EXAM<br>(50)</th>
-            <th style="border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">TOTAL<br>(100)</th>
-            <th style="border:1px solid #000; color:#fff; padding:5px; text-align:center; width:13%;">SUBJECT<br>GRADE</th>
-            <th style="border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">SUBJECT<br>POSITION</th>
+            <th style="font-size:9pt;border:1px solid #000; color:#fff; padding:5px; text-align:center; width:25%;">SUBJECT</th>
+            <th style="font-size:9pt;border:1px solid #000; color:#fff; padding:5px; text-align:center; width:14%;">CONTINUOUS ASSESSMENT<br>(20)</th>
+            <th style="font-size:9pt;border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">1ST EXAM<br>(30)</th>
+            <th style="font-size:9pt;border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">2ND EXAM<br>(50)</th>
+            <th style="font-size:9pt;border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">TOTAL<br>(100)</th>
+            <th style="font-size:9pt;border:1px solid #000; color:#fff; padding:5px; text-align:center; width:13%;">SUBJECT<br>GRADE</th>
+            <th style="font-size:9pt;border:1px solid #000; color:#fff; padding:5px; text-align:center; width:12%;">SUBJECT<br>POSITION</th>
         </tr>';
 
         $row = 0;
