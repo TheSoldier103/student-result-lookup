@@ -13,23 +13,25 @@ trait SRL_Standard_Term_PDF_Renderer {
 
         $organized = $this->organize_grade_items($usergrade['gradeitems']);
 
+        $subject_count = count($organized['subjects'] ?? []);
+        $gap = $subject_count >= 16 ? 2 : ($subject_count >= 14 ? 5 : 10);
         $html  = $this->get_styles();
         $html .= $this->render_page_header($usergrade, $student_data, $course_info);
         $html .= $this->spacer(4);
         $html .= $this->render_standard_performance_summary($organized);
-        $html .= $this->spacer(10);
+        $html .= $this->spacer($gap);
         $html .= $this->render_attendance_and_grade_scale($organized, $announcements);
-        $html .= $this->spacer(10);
+        $html .= $this->spacer($gap);
         $html .= $this->render_standard_subject_table($organized, $course_info);
-        $html .= $this->spacer(10);
+        $html .= $this->spacer($gap);
         $html .= $this->render_remarks($organized, $staff);
-        $html .= $this->spacer(10);
+        $html .= $this->spacer($gap);
         $html .= $this->render_announcements($announcements);
         $html .= $this->render_footer();
 
         // Enlarge shared HTML components only in the standard-term output.
         // The cumulative renderer and shared helpers remain unchanged.
-        return strtr($html, [
+        $html = strtr($html, [
             'font-size:16px;font-weight:bold;line-height:17px' => 'font-size:19pt;font-weight:bold;line-height:22pt',
             'font-size:6.8px;font-style:italic;font-weight:bold;line-height:8px' => 'font-size:9pt;font-style:italic;font-weight:bold;line-height:11pt',
             'font-size:6.2px;font-weight:bold;line-height:7px' => 'font-size:8pt;font-weight:bold;line-height:10pt',
@@ -47,6 +49,10 @@ trait SRL_Standard_Term_PDF_Renderer {
             '<b>Next Term Begins:</b>' => '<b style="font-size:12pt;">Next Term Begins:</b>',
             '<b>Fees for Next Term:</b>' => '<b style="font-size:12pt;">Fees for Next Term:</b>',
         ]);
+        if ($subject_count >= 16) {
+            $html = str_replace('height:40px;', 'height:32px;', $html);
+        }
+        return $html;
     }
 
 
@@ -85,6 +91,7 @@ trait SRL_Standard_Term_PDF_Renderer {
     private function render_standard_subject_table($organized, $course_info = []) {
         if (empty($organized['subjects'])) return '';
 
+        $compact = count($organized['subjects']) >= 16;
         $html  = $this->section_header('Subject Performance');
         $html .= $this->spacer(2);
         $html .= '<table width="100%" cellpadding="1" cellspacing="0" style="font-size:10pt;">
@@ -125,6 +132,17 @@ trait SRL_Standard_Term_PDF_Renderer {
         }
         $html .= '</table>';
 
+        if ($compact) {
+            // Keep body text readable; trade surplus numeric column width for subject names.
+           $html = strtr($html, [
+                'width:25%;' => 'width:31%;',
+                'width:14%;' => 'width:13%;',
+                'width:12%;' => 'width:11%;',
+                'width:13%;' => 'width:12%;',
+                'cellpadding="1"' => 'cellpadding="0"',
+                'padding:5px;' => 'padding:2px;',
+            ]);
+        }
         return $html;
     }
 }
